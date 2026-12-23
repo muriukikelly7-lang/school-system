@@ -573,6 +573,47 @@ def extract_score(
     if score_label is not None:
         return score_from_red_line(red_mask, grayscale, executable)
 
+    component_count, labels, stats, _ = cv2.connectedComponentsWithStats(red_mask)
+    candidates: list[tuple[int, int, int, int, int, int]] = []
+    for index in range(1, component_count):
+        x, y, width, height, area = map(int, stats[index])
+        if (
+            y > red_mask.shape[0] * 0.35
+            and 30 <= width <= 180
+            and 50 <= height <= 320
+            and 500 <= area <= 40000
+        ):
+            candidates.append((index, x, y, width, height, area))
+
+    candidates.sort(key=lambda component: component[1])
+    for first_index, first in enumerate(candidates):
+        for second in candidates[first_index + 1 :]:
+            _, first_x, first_y, first_width, first_height, _ = first
+            _, second_x, second_y, second_width, second_height, _ = second
+            gap = second_x - (first_x + first_width)
+            vertical_overlap = min(
+                first_y + first_height,
+                second_y + second_height,
+            ) - max(first_y, second_y)
+            if not (
+                -30 <= gap <= 180
+                and vertical_overlap >= 0.55 * min(first_height, second_height)
+            ):
+                continue
+
+            left = max(0, first_x - 20)
+            top = max(0, min(first_y, second_y) - 20)
+            right = min(red_mask.shape[1], second_x + second_width + 20)
+            bottom = min(
+                red_mask.shape[0],
+                max(first_y + first_height, second_y + second_height) + 20,
+            )
+            pair_mask = red_mask[top:bottom, left:right].copy()
+            pair_gray = grayscale[top:bottom, left:right].copy()
+            score = recognize_score_components(pair_mask, pair_gray, executable)
+            if score is not None:
+                return score
+
     # Without a printed score label there is no reliable way to distinguish a
     # final mark from other red annotations; OCR the whole red region as a fallback.
     x, y, width, height = cv2.boundingRect(red_mask)
