@@ -87,7 +87,7 @@ class ScoreOcrTests(unittest.TestCase):
                 91,
             )
 
-    def test_student_database_maps_all_four_admissions(self) -> None:
+    def test_student_database_maps_added_admissions(self) -> None:
         students = app.load_students()
         self.assertEqual(
             {admission: student["Student_Name"] for admission, student in students.items()},
@@ -96,6 +96,16 @@ class ScoreOcrTests(unittest.TestCase):
                 "ADM-102": "Jane Smith",
                 "ADM-103": "Alex Otieno",
                 "ADM-104": "Mary Wanjiku",
+                "ADM-109": "John Kamau",
+                "ADM-114": "Faith Wanjiku",
+                "ADM-119": "Brian Kiprop",
+                "ADM-126": "Mercy Akinyi",
+                "ADM-133": "David Mwangi",
+                "ADM-141": "Sharon Chebet",
+                "ADM-148": "Kevin Ochieng",
+                "ADM-157": "Grace Njeri",
+                "ADM-164": "Samuel Mutua",
+                "ADM-172": "Esther Nyambura",
             },
         )
 
