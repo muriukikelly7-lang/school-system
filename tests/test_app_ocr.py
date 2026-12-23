@@ -65,6 +65,28 @@ class ScoreOcrTests(unittest.TestCase):
         self.assertEqual(app.score_candidates("21"), ["21"])
         self.assertEqual(app.score_candidates("100"), ["100"])
 
+    def test_recognize_separate_red_digit_components(self) -> None:
+        mask = np.zeros((80, 140), dtype=np.uint8)
+        cv2.rectangle(mask, (20, 15), (55, 65), 255, thickness=-1)
+        cv2.rectangle(mask, (75, 15), (110, 65), 255, thickness=-1)
+        with patch("app.run_tesseract", side_effect=["7", "2"]):
+            self.assertEqual(
+                app.recognize_score_components(mask, self.grayscale, "tesseract"),
+                72,
+            )
+
+    def test_recognize_nine_and_one_when_component_ocr_is_empty(self) -> None:
+        mask = np.zeros((120, 140), dtype=np.uint8)
+        cv2.ellipse(mask, (45, 45), (25, 30), 0, 0, 360, 255, 8)
+        cv2.rectangle(mask, (38, 68), (52, 110), 255, thickness=-1)
+        cv2.rectangle(mask, (95, 15), (108, 110), 255, thickness=-1)
+        grayscale = np.full(mask.shape, 255, dtype=np.uint8)
+        with patch("app.run_tesseract", return_value=""):
+            self.assertEqual(
+                app.recognize_score_components(mask, grayscale, "tesseract"),
+                91,
+            )
+
     def test_student_database_maps_all_four_admissions(self) -> None:
         students = app.load_students()
         self.assertEqual(

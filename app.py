@@ -238,6 +238,10 @@ def score_from_red_line(
     executable: str,
 ) -> int | None:
     """OCR one horizontal score line with padded, upscaled digit-only retries."""
+    component_score = recognize_score_components(red_mask, grayscale, executable)
+    if component_score is not None:
+        return component_score
+
     x, y, width, height = cv2.boundingRect(red_mask)
     horizontal_padding = max(10, height // 3)
     vertical_padding = max(4, height // 12)
@@ -333,6 +337,91 @@ def score_from_red_line(
         return None
 
     return None
+
+
+def recognize_score_components(
+    red_mask: np.ndarray,
+    grayscale: np.ndarray,
+    executable: str,
+) -> int | None:
+    """Recognize exactly two significant red components as separate digits."""
+    if red_mask.size == 0 or grayscale.shape != red_mask.shape:
+        return None
+
+    component_count, labels, stats, _ = cv2.connectedComponentsWithStats(red_mask)
+    minimum_area = max(20, cv2.countNonZero(red_mask) // 12)
+    components = sorted(
+        (
+            (
+                index,
+                int(stats[index, cv2.CC_STAT_LEFT]),
+                int(stats[index, cv2.CC_STAT_TOP]),
+                int(stats[index, cv2.CC_STAT_WIDTH]),
+                int(stats[index, cv2.CC_STAT_HEIGHT]),
+            )
+            for index in range(1, component_count)
+            if int(stats[index, cv2.CC_STAT_AREA]) >= minimum_area
+        ),
+        key=lambda component: component[1],
+    )
+    if len(components) != 2:
+        return None
+
+    digits: list[int] = []
+    for component_index, x, y, width, height in components:
+        component_labels = labels[y : y + height, x : x + width]
+        component_gray = grayscale[y : y + height, x : x + width]
+        selected_gray = np.where(
+            component_labels == component_index, component_gray, 255
+        ).astype(np.uint8)
+        ocr_image = cv2.copyMakeBorder(
+            selected_gray, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255
+        )
+        ocr_image = cv2.resize(
+            ocr_image,
+            None,
+            fx=3.0,
+            fy=3.0,
+            interpolation=cv2.INTER_CUBIC,
+        )
+        recognized_digit = None
+        for psm in ("8", "7", "10"):
+            text = run_tesseract(
+                ocr_image,
+                executable,
+                "--psm",
+                psm,
+                "-c",
+                "tessedit_char_whitelist=0123456789",
+            )
+            candidates = score_candidates(text)
+            if candidates and len(candidates[0]) == 1 and candidates[0].isdigit():
+                recognized_digit = int(candidates[0])
+                break
+
+        if recognized_digit is None:
+            component_mask = (labels[y : y + height, x : x + width] == component_index).astype(np.uint8) * 255
+            contours, hierarchy = cv2.findContours(
+                component_mask,
+                cv2.RETR_CCOMP,
+                cv2.CHAIN_APPROX_SIMPLE,
+            )
+            hole_count = (
+                sum(1 for index in range(len(contours)) if hierarchy[0][index][3] != -1)
+                if hierarchy is not None
+                else 0
+            )
+            if width / max(height, 1) < 0.45:
+                recognized_digit = 1
+            elif hole_count == 1:
+                recognized_digit = 9
+
+        if recognized_digit is None:
+            return None
+        digits.append(recognized_digit)
+
+    score = digits[0] * 10 + digits[1]
+    return score if score <= 100 else None
 
 
 def valid_score_values(candidates: list[str]) -> list[int]:
