@@ -65,6 +65,25 @@ class ScoreOcrTests(unittest.TestCase):
         self.assertEqual(app.score_candidates("21"), ["21"])
         self.assertEqual(app.score_candidates("100"), ["100"])
 
+    def test_admission_number_fallback_recovers_confused_digits(self) -> None:
+        image = np.full((200, 300, 3), 255, dtype=np.uint8)
+        words = [
+            {
+                "text": "ADMISSION",
+                "left": "20",
+                "top": "50",
+                "height": "20",
+                "block_num": "1",
+                "par_num": "1",
+                "line_num": "1",
+            }
+        ]
+        with patch("app.run_tesseract", side_effect=["ADM-I09"]):
+            self.assertEqual(
+                app.extract_admission_number(image, "tesseract", words),
+                "ADM-109",
+            )
+
     def test_recognize_separate_red_digit_components(self) -> None:
         mask = np.zeros((80, 140), dtype=np.uint8)
         cv2.rectangle(mask, (20, 15), (55, 65), 255, thickness=-1)

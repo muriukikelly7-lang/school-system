@@ -181,22 +181,63 @@ def extract_admission_number(
     if page_words is None:
         page_words = extract_page_words(image, executable)
 
-    text = " ".join(word["text"] for word in page_words)
-    matches = re.finditer(
-        r"\bADM[\s:.-]*([0-9OQIL|]{3})(?!\d)", text, re.IGNORECASE
-    )
-    for match in matches:
-        digits = normalize_ocr_digits(match.group(1))
-        if digits.isdigit():
-            return f"ADM-{digits}"
+    def find_in_text(text: str) -> str | None:
+        for pattern in (
+            r"\bADM[\s:.-]*([0-9OQIL|]{3})(?!\d)",
+            r"\bAD[MHN][\s:.-]*([0-9OQIL|]{3})(?!\d)",
+        ):
+            for match in re.finditer(pattern, text, re.IGNORECASE):
+                digits = normalize_ocr_digits(match.group(1))
+                if digits.isdigit():
+                    return f"ADM-{digits}"
 
-    # Also handle OCR output that splits ADM from the number or mistakes M for H.
-    compact_text = re.sub(r"[^A-Z0-9]", "", text.upper())
-    match = re.search(r"AD[MHN]([0-9OQIL|]{3})", compact_text)
-    if match:
-        digits = normalize_ocr_digits(match.group(1))
-        if digits.isdigit():
-            return f"ADM-{digits}"
+        compact_text = re.sub(r"[^A-Z0-9]", "", text.upper())
+        match = re.search(r"AD[MHN]([0-9OQIL|]{3})", compact_text)
+        if match:
+            digits = normalize_ocr_digits(match.group(1))
+            if digits.isdigit():
+                return f"ADM-{digits}"
+        return None
+
+    found = find_in_text(" ".join(word["text"] for word in page_words))
+    if found:
+        return found
+
+    prepared = prepare_ocr_image(image)
+    grayscale = cv2.cvtColor(prepared, cv2.COLOR_BGR2GRAY)
+
+    admission_words = [
+        word for word in page_words
+        if word["text"].strip(".,:;()").upper() in {"ADMISSION", "ADM"}
+    ]
+    if admission_words:
+        left = max(int(word["left"]) for word in admission_words)
+        top = min(int(word["top"]) for word in admission_words)
+        height = max(int(word["height"]) for word in admission_words)
+        right = min(grayscale.shape[1], left + max(700, int(grayscale.shape[1] * 0.55)))
+        bottom = min(grayscale.shape[0], top + max(120, height * 4))
+        crop = grayscale[max(0, top - height):bottom, left:right]
+        for psm in ("6", "7", "11"):
+            retry_text = run_tesseract(
+                crop,
+                executable,
+                "--psm",
+                psm,
+            )
+            found = find_in_text(retry_text)
+            if found:
+                return found
+
+    for psm in ("11", "6"):
+        retry_text = run_tesseract(
+            grayscale,
+            executable,
+            "--psm",
+            psm,
+        )
+        found = find_in_text(retry_text)
+        if found:
+            return found
     return None
 
 
