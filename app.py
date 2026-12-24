@@ -413,6 +413,8 @@ def recognize_score_components(
             )
             if width / max(height, 1) < 0.45:
                 recognized_digit = 1
+            elif hole_count >= 2:
+                recognized_digit = 8
             elif hole_count == 1:
                 recognized_digit = 9
 

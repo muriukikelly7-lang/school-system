@@ -87,6 +87,20 @@ class ScoreOcrTests(unittest.TestCase):
                 91,
             )
 
+    def test_recognize_eight_with_two_holes(self) -> None:
+        mask = np.zeros((120, 140), dtype=np.uint8)
+        cv2.ellipse(mask, (35, 70), (18, 35), 0, 0, 360, 255, 8)
+        cv2.rectangle(mask, (32, 68), (38, 110), 255, thickness=-1)
+        cv2.ellipse(mask, (95, 35), (18, 20), 0, 0, 360, 255, 8)
+        cv2.ellipse(mask, (95, 85), (18, 20), 0, 0, 360, 255, 8)
+        cv2.rectangle(mask, (92, 52), (98, 68), 255, thickness=-1)
+        grayscale = np.full(mask.shape, 255, dtype=np.uint8)
+        with patch("app.run_tesseract", side_effect=["6", "", "", "", "", ""]):
+            self.assertEqual(
+                app.recognize_score_components(mask, grayscale, "tesseract"),
+                68,
+            )
+
     def test_student_database_maps_added_admissions(self) -> None:
         students = app.load_students()
         self.assertEqual(
