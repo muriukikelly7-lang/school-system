@@ -595,6 +595,7 @@ def extract_score(
     if cv2.countNonZero(red_mask) == 0:
         return None
 
+    grayscale = cv2.cvtColor(prepared, cv2.COLOR_BGR2GRAY)
     score_label = find_score_label(page_words or []) if page_words is not None else None
     if score_label is not None:
         label_kind, label_top, label_bottom, label_height, label_left, label_right = score_label
@@ -611,23 +612,24 @@ def extract_score(
             x0 = max(0, label_center - half_width)
             x1 = min(red_mask.shape[1], label_center + half_width)
             roi_mask = red_mask[y0:y1, x0:x1]
-            roi_gray = cv2.cvtColor(prepared, cv2.COLOR_BGR2GRAY)[y0:y1, x0:x1]
+            roi_gray = grayscale[y0:y1, x0:x1]
             line = first_red_line(roi_mask, max(3, label_height // 4))
             if line is None:
-                return None
-            line_top, line_bottom = line
-            band_mask = roi_mask[line_top:line_bottom, :]
-            band_gray = roi_gray[line_top:line_bottom, :]
-            return score_from_red_line(band_mask, band_gray, executable)
+                line = None
+            else:
+                line_top, line_bottom = line
+                band_mask = roi_mask[line_top:line_bottom, :]
+                band_gray = roi_gray[line_top:line_bottom, :]
+                score = score_from_red_line(band_mask, band_gray, executable)
+                if score is not None:
+                    return score
         else:
             y0 = max(0, label_top - label_height)
             y1 = min(red_mask.shape[0], label_bottom + label_height)
             red_mask = red_mask[y0:y1, :]
-            grayscale = cv2.cvtColor(prepared, cv2.COLOR_BGR2GRAY)[y0:y1, :]
-    else:
-        grayscale = cv2.cvtColor(prepared, cv2.COLOR_BGR2GRAY)
+            grayscale = grayscale[y0:y1, :]
 
-    if score_label is not None:
+    if score_label is not None and score_label[0] == "total":
         return score_from_red_line(red_mask, grayscale, executable)
 
     component_count, labels, stats, _ = cv2.connectedComponentsWithStats(red_mask)
