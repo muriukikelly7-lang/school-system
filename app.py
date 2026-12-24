@@ -401,6 +401,12 @@ def recognize_score_components(
 
         if recognized_digit is None:
             component_mask = (labels[y : y + height, x : x + width] == component_index).astype(np.uint8) * 255
+            # Clean small OCR artifacts before topology-based classification.
+            component_mask = cv2.morphologyEx(
+                component_mask,
+                cv2.MORPH_CLOSE,
+                np.ones((3, 3), dtype=np.uint8),
+            )
             contours, hierarchy = cv2.findContours(
                 component_mask,
                 cv2.RETR_CCOMP,
@@ -416,7 +422,15 @@ def recognize_score_components(
             elif hole_count >= 2:
                 recognized_digit = 8
             elif hole_count == 1:
-                recognized_digit = 9
+                # A single enclosed loop is ambiguous (0, 6, 9). Keep OCR as
+                # authoritative where it worked; without OCR, prefer 9 only
+                # for tall, narrow components and 6 for compact components.
+                recognized_digit = (
+                    9
+                    if height >= 1.35 * width
+                    and width / max(height, 1) < 0.75
+                    else 6
+                )
 
         if recognized_digit is None:
             return None

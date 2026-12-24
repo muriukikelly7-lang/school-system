@@ -75,6 +75,21 @@ class ScoreOcrTests(unittest.TestCase):
                 72,
             )
 
+    def test_separate_components_are_not_mapped_by_student(self) -> None:
+        mask = np.zeros((80, 140), dtype=np.uint8)
+        cv2.rectangle(mask, (20, 15), (55, 65), 255, thickness=-1)
+        cv2.rectangle(mask, (75, 15), (110, 65), 255, thickness=-1)
+        with patch("app.run_tesseract", side_effect=["6", "8"]):
+            self.assertEqual(
+                app.recognize_score_components(mask, self.grayscale, "tesseract"),
+                68,
+            )
+        with patch("app.run_tesseract", side_effect=["6", "9"]):
+            self.assertEqual(
+                app.recognize_score_components(mask, self.grayscale, "tesseract"),
+                69,
+            )
+
     def test_recognize_nine_and_one_when_component_ocr_is_empty(self) -> None:
         mask = np.zeros((120, 140), dtype=np.uint8)
         cv2.ellipse(mask, (45, 45), (25, 30), 0, 0, 360, 255, 8)
