@@ -65,6 +65,19 @@ class ScoreOcrTests(unittest.TestCase):
         self.assertEqual(app.score_candidates("21"), ["21"])
         self.assertEqual(app.score_candidates("100"), ["100"])
 
+    def test_deskew_returns_fixed_portrait_for_large_quadrilateral(self) -> None:
+        image = np.full((600, 800, 3), 255, dtype=np.uint8)
+        cv2.rectangle(image, (80, 40), (720, 560), (0, 0, 0), 3)
+        warped = app.deskew_cover_page(image)
+        self.assertEqual(warped.shape[:2], (1600, 1200))
+
+    def test_roster_snap_matches_nearby_admission(self) -> None:
+        students = {
+            "ADM-133": {"Student_Name": "David Mwangi", "Class": "Form 2 East"},
+            "ADM-126": {"Student_Name": "Mercy Akinyi", "Class": "Form 3 West"},
+        }
+        self.assertEqual(app.snap_admission_to_roster("ADM-138", students), "ADM-133")
+
     def test_admission_number_fallback_recovers_confused_digits(self) -> None:
         image = np.full((200, 300, 3), 255, dtype=np.uint8)
         words = [

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 from collections import Counter
+from difflib import SequenceMatcher
 import hashlib
 from io import BytesIO
 import re
@@ -127,6 +128,87 @@ def decode_image(image_bytes: bytes) -> np.ndarray:
     except (OSError, ValueError) as exc:
         raise ValueError("The uploaded image could not be decoded.") from exc
     return cv2.cvtColor(rgb_image, cv2.COLOR_RGB2BGR)
+
+
+def order_page_points(points: np.ndarray) -> np.ndarray:
+    """Order quadrilateral corners as top-left, top-right, bottom-right, bottom-left."""
+    points = points.reshape(4, 2).astype(np.float32)
+    sums = points.sum(axis=1)
+    differences = np.diff(points, axis=1).reshape(-1)
+    return np.array(
+        [
+            points[np.argmin(sums)],
+            points[np.argmin(differences)],
+            points[np.argmax(sums)],
+            points[np.argmax(differences)],
+        ],
+        dtype=np.float32,
+    )
+
+
+def deskew_cover_page(image: np.ndarray) -> np.ndarray:
+    """Warp a detected four-corner paper contour onto a fixed portrait canvas."""
+    if image.size == 0:
+        return image
+
+    height, width = image.shape[:2]
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    gray = cv2.GaussianBlur(gray, (5, 5), 0)
+    edges = cv2.Canny(gray, 50, 150)
+    contours, _ = cv2.findContours(
+        edges,
+        cv2.RETR_LIST,
+        cv2.CHAIN_APPROX_SIMPLE,
+    )
+    candidates = sorted(contours, key=cv2.contourArea, reverse=True)
+    for contour in candidates[:12]:
+        area = cv2.contourArea(contour)
+        if area < height * width * 0.20:
+            break
+        perimeter = cv2.arcLength(contour, True)
+        approximation = cv2.approxPolyDP(contour, 0.02 * perimeter, True)
+        if len(approximation) == 4:
+            source = order_page_points(approximation)
+            destination = np.array(
+                [[0, 0], [1199, 0], [1199, 1599], [0, 1599]],
+                dtype=np.float32,
+            )
+            transform = cv2.getPerspectiveTransform(source, destination)
+            warped = cv2.warpPerspective(
+                image,
+                transform,
+                (1200, 1600),
+                flags=cv2.INTER_CUBIC,
+            )
+            return warped
+    return image
+
+
+def snap_admission_to_roster(
+    admission_no: str | None,
+    students: dict[str, dict[str, str]],
+) -> str | None:
+    """Snap a detected admission identifier to the closest roster identifier."""
+    if not admission_no:
+        return None
+    normalized = normalize_admission_number(admission_no)
+    if normalized in students:
+        return normalized
+
+    detected_digits = re.sub(r"\D", "", normalized or admission_no)
+    best_admission = None
+    best_similarity = 0.0
+    for roster_admission in students:
+        roster_digits = re.sub(r"\D", "", roster_admission)
+        similarity = (
+            SequenceMatcher(None, detected_digits, roster_digits).ratio()
+            if detected_digits and roster_digits
+            else 0.0
+        )
+        if similarity > best_similarity:
+            best_admission = roster_admission
+            best_similarity = similarity
+    return best_admission if best_similarity >= 0.65 else normalized
 
 
 def prepare_ocr_image(image: np.ndarray) -> np.ndarray:
@@ -731,10 +813,11 @@ def scan_exam(
     image_bytes: bytes, students: dict[str, dict[str, str]]
 ) -> dict[str, str | int | None]:
     """Decode and scan one exam image, returning student and mark details."""
-    image = decode_image(image_bytes)
+    image = deskew_cover_page(decode_image(image_bytes))
     executable = find_tesseract()
     page_words = extract_page_words(image, executable)
-    admission_no = extract_admission_number(image, executable, page_words)
+    detected_admission = extract_admission_number(image, executable, page_words)
+    admission_no = snap_admission_to_roster(detected_admission, students)
     score = extract_score(image, executable, page_words)
     student = students.get(admission_no or "", {})
     return {
